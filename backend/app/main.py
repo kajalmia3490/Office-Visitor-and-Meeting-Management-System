@@ -6,7 +6,15 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import datetime, timedelta
 
-from .database import engine, get_db, Base
+from .database import (
+    engine,
+    get_db,
+    Base,
+    DB_BACKEND,
+    IS_SUPABASE_CONNECTED,
+    DB_CONNECTION_ERROR,
+    DB_HOST,
+)
 from . import models, schemas
 
 # Initialize tables
@@ -32,6 +40,16 @@ app.add_middleware(
 
 def generate_passcode(length=6):
     return "PASS-" + "".join(random.choices(string.digits, k=length))
+
+@app.get("/api/health", tags=["System"])
+def health_check():
+    return {
+        "status": "ok",
+        "database": DB_BACKEND,
+        "connected_to_supabase": IS_SUPABASE_CONNECTED,
+        "host": DB_HOST,
+        "error": DB_CONNECTION_ERROR,
+    }
 
 # Initial seed endpoint if database is empty
 @app.post("/api/seed", tags=["System"])

@@ -1,75 +1,69 @@
-import pyodbc
-import re
 import os
 import sys
+from sqlalchemy import inspect
 
 # Ensure UTF-8 output encoding for Windows terminal
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
 
-SERVER = r"SERVER\KAJAL"
-USER = "sa"
-PASSWORD = "kajal123"
-DRIVER = "ODBC Driver 17 for SQL Server"
+# Allow running from either repository root or backend/
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+if CURRENT_DIR not in sys.path:
+    sys.path.insert(0, CURRENT_DIR)
 
-print(f"Connecting to MS SQL Server '{SERVER}' as user '{USER}'...")
+from app.database import (
+    Base,
+    DB_CONNECTION_ERROR,
+    DB_HOST,
+    IS_SUPABASE_CONNECTED,
+    SessionLocal,
+    engine,
+)
+from app import models
+from app.main import seed_database
 
-try:
-    # 1. Connect to master database first to create OfficeVisitorDB if not existing
-    master_conn_str = f"DRIVER={{{DRIVER}}};SERVER={SERVER};DATABASE=master;UID={USER};PWD={PASSWORD};TrustServerCertificate=yes;"
-    conn = pyodbc.connect(master_conn_str, autocommit=True)
-    cursor = conn.cursor()
-    print("[SUCCESS] Connected to MS SQL Server (master)!")
 
-    # Check / Create Database
-    cursor.execute("SELECT name FROM sys.databases WHERE name = 'OfficeVisitorDB'")
-    row = cursor.fetchone()
-    if not row:
-        print("Creating database 'OfficeVisitorDB'...")
-        cursor.execute("CREATE DATABASE OfficeVisitorDB")
-        print("[SUCCESS] Database 'OfficeVisitorDB' created successfully.")
-    else:
-        print("[INFO] Database 'OfficeVisitorDB' already exists.")
-    conn.close()
+def main() -> int:
+    print(f"Checking Supabase PostgreSQL connection ({DB_HOST})...")
+    if not IS_SUPABASE_CONNECTED:
+        print(f"[ERROR] Failed to connect to Supabase PostgreSQL: {DB_CONNECTION_ERROR}")
+        return 1
 
-    # 2. Connect to OfficeVisitorDB and execute schema.sql
-    db_conn_str = f"DRIVER={{{DRIVER}}};SERVER={SERVER};DATABASE=OfficeVisitorDB;UID={USER};PWD={PASSWORD};TrustServerCertificate=yes;"
-    db_conn = pyodbc.connect(db_conn_str, autocommit=True)
-    db_cursor = db_conn.cursor()
-    print("[SUCCESS] Connected directly to OfficeVisitorDB!")
+    print("[SUCCESS] Connected to Supabase PostgreSQL!")
 
-    schema_file_path = os.path.join(os.path.dirname(__file__), "..", "database", "schema.sql")
-    with open(schema_file_path, "r", encoding="utf-8") as f:
-        sql_script = f.read()
+    # Create tables if they do not exist
+    Base.metadata.create_all(bind=engine)
+    inspector = inspect(engine)
+    tables = inspector.get_table_names()
+    print(f"[SUCCESS] Tables in database: {tables}")
 
-    # Split by 'GO' statements
-    batches = re.split(r'^\s*GO\s*$', sql_script, flags=re.MULTILINE | re.IGNORECASE)
-    for batch in batches:
-        clean_batch = batch.strip()
-        if clean_batch:
-            if clean_batch.lower().startswith("use ") or "create database" in clean_batch.lower():
-                continue
-            try:
-                db_cursor.execute(clean_batch)
-            except Exception as ex:
-                print(f"[Notice] Executing batch: {ex}")
+    # Seed initial demo data if Users table is empty
+    db = SessionLocal()
+    try:
+        if not db.query(models.User).first():
+            seed_result = seed_database(db=db)
+            print(f"[SEED] {seed_result.get('message')}")
+        else:
+            print("[INFO] Database already has user records; skipping seed.")
 
-    print("[SUCCESS] Schema and Seed Data executed successfully!")
-    
-    # Verify tables
-    db_cursor.execute("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'")
-    tables = [t[0] for t in db_cursor.fetchall()]
-    print(f"[SUCCESS] Tables in OfficeVisitorDB: {tables}")
+        user_count = db.query(models.User).count()
+        room_count = db.query(models.Room).count()
+        visitor_count = db.query(models.Visitor).count()
+        meeting_count = db.query(models.Meeting).count()
+        attendee_count = db.query(models.MeetingAttendee).count()
+        notif_count = db.query(models.Notification).count()
 
-    # Verify counts
-    db_cursor.execute("SELECT COUNT(*) FROM dbo.Users")
-    user_count = db_cursor.fetchone()[0]
-    db_cursor.execute("SELECT COUNT(*) FROM dbo.Meetings")
-    meeting_count = db_cursor.fetchone()[0]
-    print(f"[VERIFIED] {user_count} Users and {meeting_count} Meetings found in MS SQL Server.")
+        print(
+            "[VERIFIED] Row counts -> "
+            f"Users: {user_count}, Rooms: {room_count}, Visitors: {visitor_count}, "
+            f"Meetings: {meeting_count}, MeetingAttendees: {attendee_count}, Notifications: {notif_count}"
+        )
+    finally:
+        db.close()
 
-    db_conn.close()
-    print("\n>>> All database setup and connections to MS SQL Server verified successfully! <<<")
+    print("\n>>> Supabase PostgreSQL setup and verification completed successfully! <<<")
+    return 0
 
-except Exception as e:
-    print(f"[ERROR] Connection error: {e}")
+
+if __name__ == "__main__":
+    raise SystemExit(main())
