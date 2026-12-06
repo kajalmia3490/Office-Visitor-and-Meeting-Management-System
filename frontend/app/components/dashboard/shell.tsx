@@ -12,7 +12,7 @@ import {
 
 const roleLabels: Record<string, string> = {
   admin: "Administrator",
-  reception: "Reception",
+  receptionist: "Reception",
   security: "Security",
   employee: "Employee",
   management: "Management",
@@ -44,8 +44,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     router.replace("/login");
   }
 

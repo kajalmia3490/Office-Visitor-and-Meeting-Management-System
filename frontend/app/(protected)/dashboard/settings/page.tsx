@@ -18,7 +18,7 @@ export default function SettingsPage() {
         <div className="panel-heading">
           <div>
             <h2>Profile</h2>
-            <p>Demo session details</p>
+            <p>Signed-in account details from the API</p>
           </div>
         </div>
         <dl className="settings-list">

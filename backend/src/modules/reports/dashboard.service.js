@@ -66,13 +66,16 @@ export async function adminDashboard() {
     rooms,
     totalVisitors,
     todayVisits,
-    activeVisitors,
+    activeVisitorCount,
     completedVisitsToday,
     pendingAppointments,
     todayAppointments,
     meetingsToday,
-    upcomingMeetings,
+    upcomingMeetingCount,
     trend,
+    activeVisitorList,
+    upcomingMeetingList,
+    recentVisitList,
   ] = await Promise.all([
     User.countDocuments({ isActive: true }),
     User.countDocuments(),
@@ -99,6 +102,21 @@ export async function adminDashboard() {
       startAt: { $gt: now },
     }),
     visitTrend(7),
+    Visit.find({ status: VISIT_STATUS.CHECKED_IN })
+      .sort({ checkInAt: -1 })
+      .populate(VISIT_POPULATE)
+      .limit(10),
+    Meeting.find({
+      status: MEETING_STATUS.SCHEDULED,
+      startAt: { $gt: now },
+    })
+      .sort({ startAt: 1 })
+      .populate(MEETING_POPULATE)
+      .limit(8),
+    Visit.find({ checkInAt: { $gte: from, $lte: to } })
+      .sort({ checkInAt: -1 })
+      .populate(VISIT_POPULATE)
+      .limit(10),
   ]);
 
   return {
@@ -108,12 +126,15 @@ export async function adminDashboard() {
     visitors: { total: totalVisitors },
     visits: {
       today: todayVisits,
-      active: activeVisitors,
+      active: activeVisitorCount,
       completedToday: completedVisitsToday,
     },
     appointments: { pending: pendingAppointments, today: todayAppointments },
-    meetings: { today: meetingsToday, upcoming: upcomingMeetings },
+    meetings: { today: meetingsToday, upcoming: upcomingMeetingCount },
     visitTrend: trend,
+    activeVisitors: activeVisitorList,
+    upcomingMeetings: upcomingMeetingList,
+    recentVisitors: recentVisitList.length ? recentVisitList : activeVisitorList,
   };
 }
 

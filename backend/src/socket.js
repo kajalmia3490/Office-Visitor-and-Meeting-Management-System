@@ -1,7 +1,7 @@
 import { Server } from "socket.io";
 import { env } from "./config/env.js";
-import { getSessionFromHeaders } from "./modules/auth/auth.session.js";
-import { resolveAppUser } from "./modules/auth/auth.service.js";
+import { getUserById } from "./modules/auth/auth.service.js";
+import { extractBearerToken, verifyAccessToken } from "./utils/jwt.js";
 import { logger } from "./utils/logger.js";
 
 let io = null;
@@ -9,8 +9,8 @@ let io = null;
 export const userRoom = (userId) => `user:${userId}`;
 
 /**
- * Optional real-time delivery. Clients connect with their Better Auth session
- * cookie and join a private room; persisted notifications remain the source of truth.
+ * Optional real-time delivery. Clients connect with a JWT access token
+ * (`auth.token` or `Authorization: Bearer ...`) and join a private room.
  */
 export function initSocket(httpServer) {
   io = new Server(httpServer, {
@@ -19,9 +19,16 @@ export function initSocket(httpServer) {
 
   io.use(async (socket, next) => {
     try {
-      const session = await getSessionFromHeaders(socket.handshake.headers);
-      const user = session ? await resolveAppUser(session) : null;
+      const headerToken = extractBearerToken(
+        socket.handshake.headers.authorization,
+      );
+      const token = socket.handshake.auth?.token || headerToken;
+      if (!token) return next(new Error("UNAUTHENTICATED"));
+
+      const payload = verifyAccessToken(token);
+      const user = await getUserById(payload.sub);
       if (!user || !user.isActive) return next(new Error("UNAUTHENTICATED"));
+
       socket.data.user = { id: String(user._id), role: user.role };
       return next();
     } catch (err) {
@@ -38,13 +45,12 @@ export function initSocket(httpServer) {
 }
 
 export function emitToUser(userId, event, payload) {
-  if (!io || !userId) return;
-  io.to(userRoom(String(userId))).emit(event, payload);
+  if (!io) return;
+  io.to(userRoom(userId)).emit(event, payload);
 }
 
 export async function closeSocket() {
-  if (io) {
-    await io.close();
-    io = null;
-  }
+  if (!io) return;
+  await new Promise((resolve) => io.close(resolve));
+  io = null;
 }

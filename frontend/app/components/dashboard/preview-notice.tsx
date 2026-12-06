@@ -1,9 +1,15 @@
-export function PreviewNotice({ show }: { show: boolean }) {
+export function PreviewNotice({
+  show,
+  message,
+}: {
+  show: boolean;
+  message?: string;
+}) {
   if (!show) return null;
   return (
-    <div className="preview-notice">
-      Preview data is shown while the API is unavailable or you are not signed in
-      with a backend session. Connect Better Auth to load live data.
+    <div className="preview-notice" role="alert">
+      {message ||
+        "Unable to load live data from the API. Check that you are signed in and the backend is running."}
     </div>
   );
 }

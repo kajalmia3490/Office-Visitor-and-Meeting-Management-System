@@ -6,6 +6,7 @@ const userSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 120 },
     email: { type: String, required: true, trim: true, lowercase: true },
     phone: { type: String, trim: true },
+    passwordHash: { type: String, select: false },
     role: {
       type: String,
       enum: ROLE_VALUES,
@@ -21,15 +22,13 @@ const userSchema = new mongoose.Schema(
     profileImage: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
     lastLoginAt: { type: Date },
-    // Better Auth user id linked to this application profile.
-    authUserId: { type: String },
   },
   {
     timestamps: true,
     toJSON: {
       versionKey: false,
       transform: (doc, ret) => {
-        delete ret.authUserId;
+        delete ret.passwordHash;
         return ret;
       },
     },
@@ -37,9 +36,7 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.index({ email: 1 }, { unique: true });
-// Sparse because users provisioned on first sign-in have no employee id yet.
 userSchema.index({ employeeId: 1 }, { unique: true, sparse: true });
-userSchema.index({ authUserId: 1 }, { unique: true, sparse: true });
 userSchema.index({ role: 1, isActive: 1 });
 userSchema.index({ department: 1 });
 

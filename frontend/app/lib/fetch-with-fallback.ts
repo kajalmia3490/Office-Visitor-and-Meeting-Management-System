@@ -2,7 +2,8 @@ import { apiRequest } from "./api-client";
 
 export type FetchResult<T> = {
   data: T;
-  source: "api" | "mock";
+  source: "api";
+  error?: string;
 };
 
 export function listPayload(value: unknown): Record<string, unknown>[] {
@@ -12,27 +13,25 @@ export function listPayload(value: unknown): Record<string, unknown>[] {
   return Array.isArray(items) ? (items as Record<string, unknown>[]) : [];
 }
 
-export async function fetchWithFallback<T>(
+/** Fetch a typed payload from the live API. Throws on failure. */
+export async function fetchFromApi<T>(
   path: string,
-  mock: T,
   options?: RequestInit,
 ): Promise<FetchResult<T>> {
-  try {
-    const data = await apiRequest<T>(path, options);
-    return { data, source: "api" };
-  } catch {
-    return { data: mock, source: "mock" };
-  }
+  const data = await apiRequest<T>(path, options);
+  return { data, source: "api" };
 }
 
-export async function fetchListWithFallback(
+/** Fetch a list payload from the live API. Throws on failure. */
+export async function fetchListFromApi(
   path: string,
-  mock: Record<string, unknown>[],
 ): Promise<FetchResult<Record<string, unknown>[]>> {
-  try {
-    const data = await apiRequest<unknown>(path);
-    return { data: listPayload(data), source: "api" };
-  } catch {
-    return { data: mock, source: "mock" };
-  }
+  const data = await apiRequest<unknown>(path);
+  return { data: listPayload(data), source: "api" };
 }
+
+/** @deprecated Use fetchFromApi — kept as an alias during migration. */
+export const fetchWithFallback = fetchFromApi;
+
+/** @deprecated Use fetchListFromApi — kept as an alias during migration. */
+export const fetchListWithFallback = fetchListFromApi;

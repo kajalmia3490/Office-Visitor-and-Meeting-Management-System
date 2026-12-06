@@ -2,11 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../../lib/api-client";
-import { fetchListWithFallback } from "../../lib/fetch-with-fallback";
-import { mockMeetingRooms } from "../../lib/mock-data/rooms";
-import { mockMeetings } from "../../lib/mock-data/meetings";
-import { mockActiveVisits } from "../../lib/mock-data/visits";
-import { mockVisitors } from "../../lib/mock-data/visitors";
+import { fetchListFromApi } from "../../lib/fetch-with-fallback";
 import { asRecord, dateText, text, type RecordValue } from "../../lib/record-utils";
 import { PreviewNotice } from "./preview-notice";
 import { StatusBadge } from "./status-badge";
@@ -16,13 +12,6 @@ export type ResourceSection =
   | "Meetings"
   | "Meeting rooms"
   | "Active visitors";
-
-const mockBySection: Record<ResourceSection, RecordValue[]> = {
-  Visitors: mockVisitors,
-  Meetings: mockMeetings,
-  "Meeting rooms": mockMeetingRooms,
-  "Active visitors": mockActiveVisits,
-};
 
 function listPath(section: ResourceSection) {
   if (section === "Active visitors") return "/visits/active";
@@ -41,24 +30,31 @@ function apiBase(section: ResourceSection) {
 export default function ResourceTablePanel({ section }: { section: ResourceSection }) {
   const [items, setItems] = useState<RecordValue[]>([]);
   const [loading, setLoading] = useState(true);
-  const [usingMock, setUsingMock] = useState(false);
+  const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<RecordValue | null>(null);
+  const [rooms, setRooms] = useState<RecordValue[]>([]);
 
   const endpoint = apiBase(section);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setMessage("");
-    const result = await fetchListWithFallback(
-      listPath(section),
-      mockBySection[section],
-    );
-    setItems(result.data);
-    setUsingMock(result.source === "mock");
-    setLoading(false);
+    setError("");
+    try {
+      const result = await fetchListFromApi(listPath(section));
+      setItems(result.data);
+      if (section === "Meetings") {
+        const roomResult = await fetchListFromApi("/meeting-rooms?limit=100");
+        setRooms(roomResult.data);
+      }
+    } catch (err) {
+      setItems([]);
+      setError(err instanceof Error ? err.message : "Failed to load records");
+    } finally {
+      setLoading(false);
+    }
   }, [section]);
 
   useEffect(() => {
@@ -74,12 +70,26 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
   }, [items, query]);
 
   async function remove(item: RecordValue) {
-    if (!item._id || !window.confirm("Delete this record?")) return;
+    if (!item._id) return;
+    if (section === "Meetings") {
+      if (!window.confirm("Cancel this meeting?")) return;
+      try {
+        await apiRequest(`${endpoint}/${item._id}/cancel`, {
+          method: "PATCH",
+          body: JSON.stringify({}),
+        });
+        await load();
+      } catch (err) {
+        setMessage(err instanceof Error ? err.message : "Cancel failed.");
+      }
+      return;
+    }
+    if (!window.confirm("Delete this record?")) return;
     try {
       await apiRequest(`${endpoint}/${item._id}`, { method: "DELETE" });
       await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Delete failed.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Delete failed.");
     }
   }
 
@@ -91,14 +101,14 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
         body: JSON.stringify({}),
       });
       await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Check-out failed.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Check-out failed.");
     }
   }
 
   return (
     <>
-      <PreviewNotice show={usingMock} />
+      <PreviewNotice show={Boolean(error)} message={error} />
       <section className="workflow-panel panel">
         <div className="panel-heading">
           <div>
@@ -167,7 +177,7 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
                       ? text(item.organization ?? item.company, "Independent")
                       : section === "Meeting rooms"
                         ? `${text(item.roomNumber)} · ${text(item.location)}`
-                        : text(room.name ?? host.fullName, "Room not assigned");
+                        : text(room.name ?? host.fullName ?? host.name, "—");
                   const status = text(item.status ?? item.visitStatus, "Scheduled").replaceAll(
                     "_",
                     " ",
@@ -222,7 +232,7 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
                               type="button"
                               onClick={() => void remove(item)}
                             >
-                              Delete
+                              {section === "Meetings" ? "Cancel" : "Delete"}
                             </button>
                           )}
                         </div>
@@ -238,6 +248,7 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
           <WorkflowForm
             section={section}
             item={editing}
+            rooms={rooms}
             onClose={() => setShowForm(false)}
             onSaved={() => {
               setShowForm(false);
@@ -254,24 +265,30 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
 function WorkflowForm({
   section,
   item,
+  rooms,
   onClose,
   onSaved,
   onError,
 }: {
   section: ResourceSection;
   item: RecordValue | null;
+  rooms: RecordValue[];
   onClose: () => void;
   onSaved: () => void;
   onError: (message: string) => void;
 }) {
+  const existingRoom = asRecord(item?.room);
   const [name, setName] = useState(String(item?.fullName ?? item?.title ?? item?.name ?? ""));
   const [email, setEmail] = useState(String(item?.email ?? ""));
   const [phone, setPhone] = useState(String(item?.phone ?? ""));
   const [organization, setOrganization] = useState(String(item?.organization ?? ""));
-  const [room, setRoom] = useState(String(item?.room ?? item?.roomNumber ?? ""));
+  const [room, setRoom] = useState(
+    String(existingRoom._id ?? item?.room ?? item?.roomNumber ?? ""),
+  );
   const [startAt, setStartAt] = useState(String(item?.startAt ?? "").slice(0, 16));
   const [endAt, setEndAt] = useState(String(item?.endAt ?? "").slice(0, 16));
   const [capacity, setCapacity] = useState(String(item?.capacity ?? 8));
+  const [location, setLocation] = useState(String(item?.location ?? ""));
   const [saving, setSaving] = useState(false);
 
   const path =
@@ -295,14 +312,19 @@ function WorkflowForm({
                 startAt: new Date(startAt).toISOString(),
                 endAt: new Date(endAt).toISOString(),
               }
-            : { name, roomNumber: room, capacity: Number(capacity) };
+            : {
+                name,
+                roomNumber: room,
+                capacity: Number(capacity),
+                location: location || undefined,
+              };
       await apiRequest(item?._id ? `${path}/${item._id}` : path, {
         method: item?._id ? "PATCH" : "POST",
         body: JSON.stringify(body),
       });
       onSaved();
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "Save failed.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Save failed.");
     } finally {
       setSaving(false);
     }
@@ -346,8 +368,15 @@ function WorkflowForm({
         {section === "Meetings" && (
           <>
             <label>
-              Room ID
-              <input required value={room} onChange={(event) => setRoom(event.target.value)} />
+              Meeting room
+              <select required value={room} onChange={(event) => setRoom(event.target.value)}>
+                <option value="">Select a room</option>
+                {rooms.map((entry) => (
+                  <option key={String(entry._id)} value={String(entry._id)}>
+                    {text(entry.name)} ({text(entry.roomNumber)})
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Start
@@ -374,6 +403,10 @@ function WorkflowForm({
             <label>
               Room number
               <input required value={room} onChange={(event) => setRoom(event.target.value)} />
+            </label>
+            <label>
+              Location
+              <input value={location} onChange={(event) => setLocation(event.target.value)} />
             </label>
             <label>
               Capacity

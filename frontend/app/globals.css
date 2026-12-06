@@ -194,9 +194,18 @@ a.add-button {
   font-size: 13px;
 }
 
+.login-footer-secondary {
+  margin-top: 10px;
+}
+
 .login-footer a {
   color: var(--primary);
   text-decoration: none;
+}
+
+.field-optional {
+  font-weight: 500;
+  color: var(--muted, #64748b);
 }
 
 .user-mini-interactive {

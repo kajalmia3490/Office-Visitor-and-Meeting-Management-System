@@ -6,10 +6,9 @@ import morgan from "morgan";
 import swaggerUi from "swagger-ui-express";
 
 import { env } from "./config/env.js";
-import { authHandler } from "./config/auth.js";
 import apiRoutes from "./routes/index.js";
 import { openApiSpec } from "./docs/swagger.js";
-import { apiLimiter, authLimiter } from "./middlewares/rateLimit.middleware.js";
+import { apiLimiter } from "./middlewares/rateLimit.middleware.js";
 import { notFound } from "./middlewares/notFound.middleware.js";
 import { errorHandler } from "./middlewares/error.middleware.js";
 import { morganStream } from "./utils/logger.js";
@@ -37,9 +36,6 @@ if (!env.isTest) {
     morgan(env.isProduction ? "combined" : "dev", { stream: morganStream }),
   );
 }
-
-// Better Auth must receive the raw request body, so it is mounted before express.json().
-app.all("/api/auth/*splat", authLimiter, authHandler);
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));

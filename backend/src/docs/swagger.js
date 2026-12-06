@@ -79,8 +79,8 @@ export const openApiSpec = {
       "`POST /api/auth/sign-up/email`, `POST /api/auth/sign-in/social` with `provider: google`). " +
       "The session cookie it sets authenticates every `/api/v1` request.",
   },
-  servers: [{ url: `${env.BETTER_AUTH_URL}/api/v1` }],
-  security: [{ sessionCookie: [] }],
+  servers: [{ url: `${env.APP_URL}/api/v1` }],
+  security: [{ bearerAuth: [] }],
   tags: [
     "Auth",
     "Users",
@@ -98,10 +98,10 @@ export const openApiSpec = {
   ].map((name) => ({ name })),
   components: {
     securitySchemes: {
-      sessionCookie: {
-        type: "apiKey",
-        in: "cookie",
-        name: "better-auth.session_token",
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
       },
     },
     responses: {

@@ -1,24 +1,7 @@
-import { fileURLToPath } from "node:url";
-import { jest } from "@jest/globals";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import supertest from "supertest";
-
-const sessionModulePath = fileURLToPath(new URL("../../src/modules/auth/auth.session.js", import.meta.url));
-
-export const TEST_USER_HEADER = "x-test-user";
-const SESSION_CREATED_AT = new Date("2026-01-01T00:00:00.000Z");
-
-function fakeSession(email) {
-  if (!email) return null;
-  return {
-    user: { id: `auth-${email}`, email, name: email.split("@")[0] },
-    session: {
-      id: `session-${email}`,
-      createdAt: SESSION_CREATED_AT,
-      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-    },
-  };
-}
 
 export const ROLE_EMAILS = {
   admin: "admin@test.com",
@@ -29,25 +12,19 @@ export const ROLE_EMAILS = {
   management: "management@test.com",
 };
 
+const TEST_JWT_SECRET = "test-secret-test-secret-test-secret-123";
+
 /**
- * Boots the app against an in-memory MongoDB with the Better Auth session
- * boundary replaced: requests authenticate by sending the user's email in the
- * `x-test-user` header.
+ * Boots the app against an in-memory MongoDB. Authenticated requests use a
+ * JWT access token minted for a seeded user.
  */
 export async function setupTestApp() {
   process.env.NODE_ENV = "test";
+  process.env.JWT_ACCESS_SECRET = TEST_JWT_SECRET;
+  process.env.JWT_EXPIRES_IN = "1h";
   const mongo = await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongo.getUri();
   process.env.MONGODB_DB_NAME = "office_test";
-
-  jest.unstable_mockModule(sessionModulePath, () => ({
-    getSessionFromRequest: async (req) => fakeSession(req.headers[TEST_USER_HEADER]),
-    getSessionFromHeaders: async (headers) => fakeSession(headers[TEST_USER_HEADER]),
-    signOutRequest: async () =>
-      new Response(null, {
-        headers: { "set-cookie": "better-auth.session_token=; Max-Age=0; Path=/; HttpOnly" },
-      }),
-  }));
 
   const { default: mongoose } = await import("mongoose");
   const { default: app } = await import("../../src/app.js");
@@ -55,9 +32,13 @@ export async function setupTestApp() {
   const models = await loadModels();
 
   await connectDB(process.env.MONGODB_URI);
-  await Promise.all(Object.values(mongoose.models).map((model) => model.syncIndexes()));
+  await Promise.all(
+    Object.values(mongoose.models).map((model) => model.syncIndexes()),
+  );
 
   const users = {};
+  const defaultPassword = "Test@12345";
+  const passwordHash = await bcrypt.hash(defaultPassword, 10);
 
   async function seedUsers() {
     const { User } = models;
@@ -75,24 +56,43 @@ export async function setupTestApp() {
         email: ROLE_EMAILS[key],
         role,
         employeeId,
+        passwordHash,
       });
     }
   }
 
   async function reset() {
     await Promise.all(
-      Object.values(mongoose.connection.collections).map((collection) => collection.deleteMany({})),
+      Object.values(mongoose.connection.collections).map((collection) =>
+        collection.deleteMany({}),
+      ),
     );
     for (const key of Object.keys(users)) delete users[key];
     await seedUsers();
   }
 
-  /** Supertest wrapper authenticated as one of the seeded users (or any email). */
-  function as(who) {
+  function tokenFor(who) {
     const email = ROLE_EMAILS[who] ?? who;
+    const user = Object.values(users).find((u) => u.email === email);
+    if (!user) throw new Error(`Unknown test user: ${who}`);
+    return jwt.sign(
+      { sub: String(user._id), email: user.email, role: user.role },
+      TEST_JWT_SECRET,
+      { expiresIn: "1h" },
+    );
+  }
+
+  function as(who) {
+    const token = tokenFor(who);
     const request = supertest(app);
-    const wrap = (method) => (url) => request[method](url).set(TEST_USER_HEADER, email);
-    return { get: wrap("get"), post: wrap("post"), patch: wrap("patch"), delete: wrap("delete") };
+    const wrap = (method) => (url) =>
+      request[method](url).set("Authorization", `Bearer ${token}`);
+    return {
+      get: wrap("get"),
+      post: wrap("post"),
+      patch: wrap("patch"),
+      delete: wrap("delete"),
+    };
   }
 
   async function teardown() {
@@ -102,7 +102,17 @@ export async function setupTestApp() {
 
   await seedUsers();
 
-  return { app, request: supertest(app), as, users, models, reset, teardown };
+  return {
+    app,
+    request: supertest(app),
+    as,
+    users,
+    models,
+    reset,
+    teardown,
+    defaultPassword,
+    tokenFor,
+  };
 }
 
 async function loadModels() {
@@ -129,10 +139,20 @@ async function loadModels() {
     import("../../src/modules/visitorPasses/visitorPass.model.js"),
     import("../../src/modules/auditLogs/auditLog.model.js"),
   ]);
-  return { User, Department, Visitor, Appointment, Meeting, MeetingRoom, Visit, Notification, VisitorPass, AuditLog };
+  return {
+    User,
+    Department,
+    Visitor,
+    Appointment,
+    Meeting,
+    MeetingRoom,
+    Visit,
+    Notification,
+    VisitorPass,
+    AuditLog,
+  };
 }
 
-/** Tomorrow at the given UTC hour/minute. */
 export function tomorrowAt(hours, minutes = 0) {
   const date = new Date();
   date.setUTCDate(date.getUTCDate() + 1);
