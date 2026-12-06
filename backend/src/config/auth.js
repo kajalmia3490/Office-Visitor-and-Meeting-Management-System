@@ -39,6 +39,10 @@ function createAuth() {
     },
     advanced: {
       useSecureCookies: env.isProduction,
+      defaultCookieAttributes: {
+        sameSite: env.isProduction ? "none" : "lax",
+        secure: env.isProduction,
+      },
     },
   });
 }
