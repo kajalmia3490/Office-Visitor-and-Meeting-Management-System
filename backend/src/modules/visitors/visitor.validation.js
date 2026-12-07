@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { IDENTITY_TYPES } from "../../config/constants.js";
 import {
-  email,
   idParams,
+  optionalEmail,
   paginationQuery,
   phone,
 } from "../../utils/validators.js";
 
 export const visitorFields = {
   fullName: z.string().trim().min(2).max(150),
-  email: email.optional(),
+  email: optionalEmail,
   phone,
   organization: z.string().trim().max(150).optional(),
   address: z.string().trim().max(300).optional(),

@@ -31,10 +31,32 @@ export async function listDepartments(query, pagination) {
     const regex = new RegExp(escapeRegex(query.q), "i");
     filter.$or = [{ name: regex }, { code: regex }];
   }
-  return paginate(Department, filter, pagination, {
+  const { items, meta } = await paginate(Department, filter, pagination, {
     sort: { name: 1 },
     populate: HEAD_POPULATE,
   });
+
+  const departmentIds = items.map((entry) => entry._id);
+  const memberRows =
+    departmentIds.length === 0
+      ? []
+      : await User.aggregate([
+          { $match: { department: { $in: departmentIds } } },
+          { $group: { _id: "$department", memberCount: { $sum: 1 } } },
+        ]);
+  const membersByDepartment = new Map(
+    memberRows.map((row) => [String(row._id), row.memberCount]),
+  );
+
+  const enriched = items.map((entry) => {
+    const json = entry.toJSON();
+    return {
+      ...json,
+      memberCount: membersByDepartment.get(String(entry._id)) ?? 0,
+    };
+  });
+
+  return { items: enriched, meta };
 }
 
 export async function createDepartment(req, data) {

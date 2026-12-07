@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ROLE_VALUES } from "../../config/constants.js";
 import {
-  booleanString,
+  optionalBooleanString,
   email,
   idParams,
   objectId,
@@ -55,7 +55,7 @@ export const listUsersSchema = {
     q: z.string().trim().max(100).optional(),
     role: z.enum(ROLE_VALUES).optional(),
     department: objectId.optional(),
-    isActive: booleanString.optional(),
+    isActive: optionalBooleanString,
   }),
 };
 

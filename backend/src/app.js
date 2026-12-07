@@ -41,6 +41,20 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 
+app.get("/", (req, res) => {
+  res.json({
+    success: true,
+    message: "Office Visitor API",
+    data: {
+      health: "/health",
+      documentation: "/api-docs",
+      openApi: "/api-docs.json",
+      apiBase: "/api/v1",
+      exampleLogin: "POST /api/v1/auth/login",
+    },
+  });
+});
+
 app.get("/health", (req, res) => {
   res.json({
     success: true,

@@ -1,9 +1,10 @@
-import { apiRequest } from "./api-client";
+import { apiRequest, apiRequestEnvelope, type ApiListMeta } from "./api-client";
 
 export type FetchResult<T> = {
   data: T;
   source: "api";
   error?: string;
+  meta?: ApiListMeta;
 };
 
 export function listPayload(value: unknown): Record<string, unknown>[] {
@@ -26,8 +27,8 @@ export async function fetchFromApi<T>(
 export async function fetchListFromApi(
   path: string,
 ): Promise<FetchResult<Record<string, unknown>[]>> {
-  const data = await apiRequest<unknown>(path);
-  return { data: listPayload(data), source: "api" };
+  const { data, meta } = await apiRequestEnvelope<unknown>(path);
+  return { data: listPayload(data), meta, source: "api" };
 }
 
 /** @deprecated Use fetchFromApi — kept as an alias during migration. */

@@ -1,3 +1,4 @@
+import { getApiErrorMessage } from "./api-error";
 import { ACCESS_TOKEN_KEY } from "./auth/session";
 
 const API_URL =
@@ -17,10 +18,32 @@ export function setAccessToken(token: string | null) {
   window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
 }
 
+export type ApiListMeta = {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
+
+type ApiJsonBody = {
+  data?: unknown;
+  meta?: ApiListMeta;
+  message?: string;
+};
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  const { data } = await apiRequestEnvelope<T>(path, options);
+  return data;
+}
+
+/** Same as apiRequest but preserves pagination meta from list endpoints. */
+export async function apiRequestEnvelope<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<{ data: T; meta?: ApiListMeta }> {
   const token = getAccessToken();
   let response: Response;
   try {
@@ -37,9 +60,14 @@ export async function apiRequest<T>(
       "Cannot reach the API server. Make sure the backend is running on http://localhost:5000.",
     );
   }
-  const body = await response.json().catch(() => null);
+  const body = (await response.json().catch(() => null)) as ApiJsonBody | null;
   if (!response.ok) {
-    throw new Error(body?.message ?? `API request failed (${response.status})`);
+    throw new Error(
+      getApiErrorMessage(body, `API request failed (${response.status})`),
+    );
   }
-  return body?.data ?? body;
+  return {
+    data: (body?.data ?? body) as T,
+    meta: body?.meta,
+  };
 }

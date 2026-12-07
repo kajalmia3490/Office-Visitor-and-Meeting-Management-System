@@ -4,7 +4,6 @@ import {
   SimpleListPanel,
   notificationColumns,
 } from "../../../components/dashboard/simple-list-panel";
-import { mockNotifications } from "../../../lib/mock-data/notifications";
 
 export default function NotificationsPage() {
   return (
@@ -12,7 +11,6 @@ export default function NotificationsPage() {
       title="Notifications"
       description="Updates about visitors, meetings, and appointments."
       apiPath="/notifications?limit=100"
-      mockItems={mockNotifications}
       columns={notificationColumns()}
     />
   );

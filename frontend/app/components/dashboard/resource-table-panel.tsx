@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { apiRequest } from "../../lib/api-client";
-import { fetchListFromApi } from "../../lib/fetch-with-fallback";
+import { resourceService } from "../../lib/services/resource-service";
 import { asRecord, dateText, text, type RecordValue } from "../../lib/record-utils";
 import { PreviewNotice } from "./preview-notice";
 import { StatusBadge } from "./status-badge";
@@ -13,11 +13,11 @@ export type ResourceSection =
   | "Meeting rooms"
   | "Active visitors";
 
-function listPath(section: ResourceSection) {
-  if (section === "Active visitors") return "/visits/active";
-  if (section === "Visitors") return "/visitors?limit=100";
-  if (section === "Meetings") return "/meetings?limit=100";
-  return "/meeting-rooms?limit=100";
+function loadSection(section: ResourceSection) {
+  if (section === "Active visitors") return resourceService.listActiveVisits();
+  if (section === "Visitors") return resourceService.listVisitors();
+  if (section === "Meetings") return resourceService.listMeetings();
+  return resourceService.listMeetingRooms();
 }
 
 function apiBase(section: ResourceSection) {
@@ -43,10 +43,10 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
     setLoading(true);
     setError("");
     try {
-      const result = await fetchListFromApi(listPath(section));
+      const result = await loadSection(section);
       setItems(result.data);
       if (section === "Meetings") {
-        const roomResult = await fetchListFromApi("/meeting-rooms?limit=100");
+        const roomResult = await resourceService.listMeetingRooms();
         setRooms(roomResult.data);
       }
     } catch (err) {
@@ -121,6 +121,7 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
               className="button primary"
               onClick={() => {
                 setEditing(null);
+                setMessage("");
                 setShowForm(true);
               }}
             >
@@ -178,10 +179,16 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
                       : section === "Meeting rooms"
                         ? `${text(item.roomNumber)} · ${text(item.location)}`
                         : text(room.name ?? host.fullName ?? host.name, "—");
-                  const status = text(item.status ?? item.visitStatus, "Scheduled").replaceAll(
-                    "_",
-                    " ",
-                  );
+                  const status =
+                    section === "Meeting rooms"
+                      ? text(
+                          item.status ??
+                            (item.isActive === false ? "inactive" : "available"),
+                        ).replaceAll("_", " ")
+                      : text(item.status ?? item.visitStatus, "scheduled").replaceAll(
+                          "_",
+                          " ",
+                        );
                   return (
                     <tr key={String(item._id ?? label)}>
                       <td>
@@ -198,7 +205,9 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
                       <td>
                         {section === "Meetings"
                           ? `${dateText(item.startAt)} · ${text(room.name)}`
-                          : details}
+                          : section === "Meeting rooms"
+                            ? `Capacity ${String(item.capacity ?? "—")}${item.location ? ` · ${text(item.location)}` : ""}`
+                            : details}
                       </td>
                       <td>
                         <StatusBadge>{status}</StatusBadge>
@@ -220,6 +229,7 @@ export default function ResourceTablePanel({ section }: { section: ResourceSecti
                               type="button"
                               onClick={() => {
                                 setEditing(item);
+                                setMessage("");
                                 setShowForm(true);
                               }}
                             >
@@ -302,22 +312,63 @@ function WorkflowForm({
     event.preventDefault();
     setSaving(true);
     try {
-      const body =
-        section === "Visitors"
-          ? { fullName: name, email, phone, organization }
-          : section === "Meetings"
-            ? {
-                title: name,
-                room,
-                startAt: new Date(startAt).toISOString(),
-                endAt: new Date(endAt).toISOString(),
-              }
-            : {
-                name,
-                roomNumber: room,
-                capacity: Number(capacity),
-                location: location || undefined,
-              };
+      const trimmedName = name.trim();
+      let body: Record<string, unknown>;
+
+      if (section === "Visitors") {
+        const trimmedPhone = phone.trim();
+        if (trimmedName.length < 2) {
+          throw new Error("Full name must be at least 2 characters.");
+        }
+        if (!/^\+?[0-9\s\-()]{6,20}$/.test(trimmedPhone)) {
+          throw new Error("Enter a valid phone number (6–20 digits).");
+        }
+        body = {
+          fullName: trimmedName,
+          phone: trimmedPhone,
+        };
+        const trimmedEmail = email.trim();
+        const trimmedOrg = organization.trim();
+        if (trimmedEmail) body.email = trimmedEmail;
+        if (trimmedOrg) body.organization = trimmedOrg;
+      } else if (section === "Meetings") {
+        if (trimmedName.length < 2) {
+          throw new Error("Meeting title must be at least 2 characters.");
+        }
+        if (!room) {
+          throw new Error("Select a meeting room.");
+        }
+        const start = new Date(startAt);
+        const end = new Date(endAt);
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+          throw new Error("Enter valid start and end times.");
+        }
+        if (end <= start) {
+          throw new Error("End time must be after start time.");
+        }
+        body = {
+          title: trimmedName,
+          room,
+          startAt: start.toISOString(),
+          endAt: end.toISOString(),
+        };
+      } else {
+        const cap = Number(capacity);
+        if (!trimmedName || !room.trim()) {
+          throw new Error("Room name and room number are required.");
+        }
+        if (!Number.isFinite(cap) || cap < 1) {
+          throw new Error("Capacity must be at least 1.");
+        }
+        body = {
+          name: trimmedName,
+          roomNumber: room.trim(),
+          capacity: cap,
+        };
+        const trimmedLocation = location.trim();
+        if (trimmedLocation) body.location = trimmedLocation;
+      }
+
       await apiRequest(item?._id ? `${path}/${item._id}` : path, {
         method: item?._id ? "PATCH" : "POST",
         body: JSON.stringify(body),
@@ -344,7 +395,12 @@ function WorkflowForm({
         </div>
         <label>
           Name / title
-          <input required value={name} onChange={(event) => setName(event.target.value)} />
+          <input
+            required
+            minLength={2}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
         </label>
         {section === "Visitors" && (
           <>
@@ -354,7 +410,12 @@ function WorkflowForm({
             </label>
             <label>
               Phone
-              <input required value={phone} onChange={(event) => setPhone(event.target.value)} />
+              <input
+                required
+                value={phone}
+                placeholder="+1 555 123 4567"
+                onChange={(event) => setPhone(event.target.value)}
+              />
             </label>
             <label>
               Organization

@@ -92,4 +92,5 @@ export const mockDashboardData: DashboardData = {
       color: "orange",
     },
   ],
+  visitTrend: [],
 };

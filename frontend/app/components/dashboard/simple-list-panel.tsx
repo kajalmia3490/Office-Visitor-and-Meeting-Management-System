@@ -20,13 +20,13 @@ export function SimpleListPanel({
 }: {
   title: string;
   description: string;
+  /** REST path under /api/v1, e.g. `/users?limit=100` */
   apiPath: string;
   columns: Column[];
   searchPlaceholder?: string;
-  /** @deprecated Mock data is no longer used. */
-  mockItems?: RecordValue[];
 }) {
   const [items, setItems] = useState<RecordValue[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -37,8 +37,10 @@ export function SimpleListPanel({
     try {
       const result = await fetchListFromApi(apiPath);
       setItems(result.data);
+      setTotal(result.meta?.total ?? result.data.length);
     } catch (err) {
       setItems([]);
+      setTotal(null);
       setError(err instanceof Error ? err.message : "Failed to load records");
     } finally {
       setLoading(false);
@@ -63,7 +65,10 @@ export function SimpleListPanel({
           <div>
             <p className="eyebrow">Workspace / {title}</p>
             <h2>{title}</h2>
-            <p>{description}</p>
+            <p>
+              {description}
+              {!loading && total !== null ? ` · ${total} record${total === 1 ? "" : "s"} from API` : ""}
+            </p>
           </div>
           <button className="button secondary" type="button" onClick={() => void load()}>
             Refresh
@@ -211,15 +216,20 @@ export function auditLogColumns(): Column[] {
   return [
     {
       header: "Action",
-      cell: (item) => text(item.action, "event"),
+      cell: (item) => text(item.action, "event").replaceAll("_", " "),
     },
     {
       header: "Actor",
-      cell: (item) => personName(item.actor ?? item.user, text(item.actorEmail, "System")),
+      cell: (item) => personName(item.user ?? item.actor, "System"),
     },
     {
       header: "Entity",
-      cell: (item) => text(item.entityType ?? item.resource, "—"),
+      cell: (item) => {
+        const moduleName = text(item.module, "");
+        const description = text(item.description, "");
+        if (moduleName && description !== "—") return `${moduleName} · ${description}`;
+        return moduleName || description || "—";
+      },
     },
     {
       header: "When",

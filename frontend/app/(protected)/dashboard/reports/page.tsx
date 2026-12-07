@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PreviewNotice } from "../../../components/dashboard/preview-notice";
-import { apiRequest } from "../../../lib/api-client";
+import { resourceService } from "../../../lib/services/resource-service";
 
 type ReportRow = { label: string; value: string; period: string };
 
@@ -111,7 +111,7 @@ export default function ReportsPage() {
     setLoading(true);
     setError("");
     try {
-      const payload = await apiRequest<unknown>(path);
+      const payload = await resourceService.getReport<unknown>(path);
       const rows =
         path.includes("visitors") && !path.includes("active")
           ? rowsFromVisitorReport(payload)
