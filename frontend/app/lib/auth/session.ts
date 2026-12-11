@@ -28,33 +28,19 @@ export function isClientAuthenticated(): boolean {
 }
 
 export function readAccessToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(ACCESS_TOKEN_KEY);
+  return null;
 }
 
 export function readSession(): AuthUser | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthUser;
-    if (!parsed?.email || !parsed?.id) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export function writeSession(user: AuthUser, accessToken: string) {
-  window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
-  window.localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
   document.cookie = `${AUTH_COOKIE_NAME}=1; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
   notifySessionChange();
 }
 
 export function clearSession() {
-  window.localStorage.removeItem(SESSION_STORAGE_KEY);
-  window.localStorage.removeItem(ACCESS_TOKEN_KEY);
   document.cookie = `${AUTH_COOKIE_NAME}=; path=/; max-age=0`;
   notifySessionChange();
 }
