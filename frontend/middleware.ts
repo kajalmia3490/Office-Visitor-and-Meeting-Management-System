@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const AUTH_COOKIE = "demo_auth";
+const AUTH_COOKIE = "officeflow_auth";
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -10,8 +10,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const hasDemoAuth = request.cookies.get(AUTH_COOKIE)?.value === "1";
-  if (hasDemoAuth) {
+  const hasAuth = request.cookies.get(AUTH_COOKIE)?.value === "1";
+  if (hasAuth) {
     return NextResponse.next();
   }
 

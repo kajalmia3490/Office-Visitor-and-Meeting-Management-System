@@ -1,6 +1,6 @@
 import { apiRequest } from "./api-client";
+import type { AuthUser } from "./auth/session";
 import type { FetchResult } from "./fetch-with-fallback";
-import { mockDashboardData } from "./mock-data/dashboard";
 
 export type DashboardStat = {
   label: string;
@@ -28,9 +28,16 @@ export type DashboardData = {
     people: string;
     color: string;
   }[];
+  visitTrend: { date: string; count: number }[];
 };
 
-type Role = "admin" | "reception" | "security" | "employee" | "management";
+export type DashboardRole =
+  | "admin"
+  | "receptionist"
+  | "security"
+  | "employee"
+  | "management";
+
 type RecordValue = Record<string, unknown>;
 
 function record(value: unknown): RecordValue {
@@ -104,7 +111,18 @@ function stat(
   return { label, value: String(value ?? 0), change, trend: "neutral", icon, tone };
 }
 
-function normalize(role: Role, payload: unknown): DashboardData {
+function parseTrend(payload: RecordValue): { date: string; count: number }[] {
+  const trend = Array.isArray(payload.visitTrend) ? payload.visitTrend : [];
+  return trend.map((entry) => {
+    const row = record(entry);
+    return {
+      date: text(row.date, ""),
+      count: Number(row.count ?? 0),
+    };
+  });
+}
+
+function normalize(role: DashboardRole, payload: unknown): DashboardData {
   const data = record(payload);
   const counts = record(data.counts);
   const visitors = record(data.visitors);
@@ -115,11 +133,13 @@ function normalize(role: Role, payload: unknown): DashboardData {
     : Array.isArray(meetings.upcoming)
       ? meetings.upcoming
       : [];
-  const visitorList = Array.isArray(data.activeVisitors)
-    ? data.activeVisitors
-    : Array.isArray(data.expectedArrivals)
-      ? data.expectedArrivals
-      : [];
+  const visitorList = Array.isArray(data.recentVisitors)
+    ? data.recentVisitors
+    : Array.isArray(data.activeVisitors)
+      ? data.activeVisitors
+      : Array.isArray(data.expectedArrivals)
+        ? data.expectedArrivals
+        : [];
 
   if (role === "admin") {
     return {
@@ -130,22 +150,39 @@ function normalize(role: Role, payload: unknown): DashboardData {
         stat("Today’s meetings", meetings.today, "▤", "orange"),
       ],
       recentVisitors: visitorList.map(visitorRow),
-      upcomingMeetings: upcoming.map(meetingRow),
+      upcomingMeetings: upcoming.filter((item) => typeof item === "object").map(meetingRow),
+      visitTrend: parseTrend(data),
     };
   }
 
   if (role === "management") {
-    const summary = record(data.visitors).summary;
-    const summaryRecord = record(summary);
+    const summary = record(visitors.summary);
     return {
       stats: [
-        stat("Total visitors", summaryRecord.total ?? visitors.total, "♙", "blue"),
-        stat("Monthly visits", summaryRecord.total ?? 0, "▣", "violet"),
-        stat("Active visitors", data.activeVisitors, "◉", "green"),
-        stat("Upcoming meetings", meetings.upcoming, "▤", "orange"),
+        stat("Total visitors", summary.total ?? visitors.total, "♙", "blue"),
+        stat("Monthly visits", summary.total ?? 0, "▣", "violet"),
+        stat(
+          "Active visitors",
+          Array.isArray(data.activeVisitors)
+            ? data.activeVisitors.length
+            : data.activeVisitors,
+          "◉",
+          "green",
+        ),
+        stat(
+          "Upcoming meetings",
+          Array.isArray(meetings.upcoming) ? meetings.upcoming.length : meetings.upcoming,
+          "▤",
+          "orange",
+        ),
       ],
-      recentVisitors: [],
-      upcomingMeetings: upcoming.map(meetingRow),
+      recentVisitors: Array.isArray(data.activeVisitors)
+        ? data.activeVisitors.map(visitorRow)
+        : [],
+      upcomingMeetings: Array.isArray(meetings.upcoming)
+        ? meetings.upcoming.map(meetingRow)
+        : [],
+      visitTrend: parseTrend(data),
     };
   }
 
@@ -158,7 +195,8 @@ function normalize(role: Role, payload: unknown): DashboardData {
         stat("Pending approvals", counts.pendingApprovals, "▣", "orange"),
       ],
       recentVisitors: visitorList.map(visitorRow),
-      upcomingMeetings: upcoming.map(meetingRow),
+      upcomingMeetings: upcoming.filter((item) => typeof item === "object").map(meetingRow),
+      visitTrend: parseTrend(data),
     };
   }
 
@@ -171,17 +209,32 @@ function normalize(role: Role, payload: unknown): DashboardData {
     ],
     recentVisitors: visitorList.map(visitorRow),
     upcomingMeetings: [],
+    visitTrend: parseTrend(data),
   };
 }
 
+/** Map auth / UI role to the dashboard API path segment. */
+export function dashboardEndpointForRole(role: DashboardRole | AuthUser["role"] | string) {
+  if (role === "receptionist" || role === "security" || role === "reception") {
+    return "reception";
+  }
+  if (role === "management") return "management";
+  if (role === "employee") return "employee";
+  return "admin";
+}
+
+export function toDashboardRole(role: string | undefined): DashboardRole {
+  if (role === "receptionist" || role === "reception") return "receptionist";
+  if (role === "security") return "security";
+  if (role === "employee") return "employee";
+  if (role === "management") return "management";
+  return "admin";
+}
+
 export const dashboardService = {
-  async get(role: Role): Promise<FetchResult<DashboardData>> {
-    const endpoint = role === "security" ? "reception" : role;
-    try {
-      const payload = await apiRequest<unknown>(`/dashboard/${endpoint}`);
-      return { data: normalize(role, payload), source: "api" };
-    } catch {
-      return { data: mockDashboardData, source: "mock" };
-    }
+  async get(role: DashboardRole): Promise<FetchResult<DashboardData>> {
+    const endpoint = dashboardEndpointForRole(role);
+    const payload = await apiRequest<unknown>(`/dashboard/${endpoint}`);
+    return { data: normalize(role, payload), source: "api" };
   },
 };

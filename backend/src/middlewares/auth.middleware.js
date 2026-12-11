@@ -1,23 +1,25 @@
-import { getSessionFromRequest } from "../modules/auth/auth.session.js";
-import { resolveAppUser } from "../modules/auth/auth.service.js";
+import { getUserById } from "../modules/auth/auth.service.js";
+import { extractBearerToken, verifyAccessToken } from "../utils/jwt.js";
 import { ApiError } from "../utils/ApiError.js";
 
 /**
- * Requires a valid Better Auth session and attaches the application user
+ * Requires a valid JWT access token and attaches the application user
  * (with its server-side role) to `req.user`.
  */
 export async function authenticate(req, res, next) {
   try {
-    const session = await getSessionFromRequest(req);
-    if (!session?.user) throw ApiError.unauthenticated();
+    const token = extractBearerToken(req.headers.authorization);
+    if (!token) throw ApiError.unauthenticated();
 
-    const user = await resolveAppUser(session);
+    const payload = verifyAccessToken(token);
+    const user = await getUserById(payload.sub);
     if (!user) throw ApiError.unauthenticated();
-    if (!user.isActive)
+    if (!user.isActive) {
       throw ApiError.forbidden("Your account is inactive", "ACCOUNT_INACTIVE");
+    }
 
     req.user = user;
-    req.authSession = session;
+    req.auth = { token, payload };
     return next();
   } catch (err) {
     return next(err);

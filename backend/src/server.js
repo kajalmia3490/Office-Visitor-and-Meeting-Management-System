@@ -2,7 +2,6 @@ import http from "node:http";
 
 import { env } from "./config/env.js";
 import { connectDB, disconnectDB } from "./config/db.js";
-import { closeAuth } from "./config/auth.js";
 import app from "./app.js";
 import { initSocket, closeSocket } from "./socket.js";
 import { startScheduler, stopScheduler } from "./jobs/scheduler.js";
@@ -27,7 +26,7 @@ async function start() {
     stopScheduler();
     await closeSocket();
     server.close(async () => {
-      await Promise.allSettled([disconnectDB(), closeAuth()]);
+      await disconnectDB();
       process.exit(0);
     });
     setTimeout(() => process.exit(1), 10_000).unref();

@@ -8,64 +8,137 @@ import {
   useMemo,
   useState,
 } from "react";
-import { isDemoCredentials } from "./demo-config";
+import { apiRequest, setAccessToken } from "../api-client";
 import {
   clearSession,
-  createDemoSession,
+  readAccessToken,
   readSession,
+  toAuthUser,
   writeSession,
-  type DemoSession,
+  type AuthUser,
 } from "./session";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
+type AuthCredentials = {
+  email: string;
+  password: string;
+};
+
+type RegisterPayload = AuthCredentials & {
+  name: string;
+  phone?: string;
+};
+
 type AuthContextValue = {
   status: AuthStatus;
-  user: DemoSession | null;
-  login: (email: string, password: string) => string | null;
-  logout: () => void;
+  user: AuthUser | null;
+  login: (email: string, password: string) => Promise<string | null>;
+  register: (payload: RegisterPayload) => Promise<string | null>;
+  logout: () => Promise<void>;
+};
+
+type AuthResponse = {
+  accessToken: string;
+  user: {
+    _id: string;
+    email: string;
+    name: string;
+    role: AuthUser["role"];
+  };
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function applyAuthSession(
+  data: AuthResponse,
+  setUser: (user: AuthUser) => void,
+  setStatus: (status: AuthStatus) => void,
+) {
+  const nextUser = toAuthUser(data.user);
+  writeSession(nextUser, data.accessToken);
+  setAccessToken(data.accessToken);
+  setUser(nextUser);
+  setStatus("authenticated");
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
-  const [user, setUser] = useState<DemoSession | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const session = readSession();
-      if (session) {
-        writeSession(session);
-        setUser(session);
+    const timer = window.setTimeout(async () => {
+      const token = readAccessToken();
+      const cached = readSession();
+      if (!token || !cached) {
+        clearSession();
+        setUser(null);
+        setStatus("unauthenticated");
+        return;
+      }
+
+      setAccessToken(token);
+      try {
+        const data = await apiRequest<{ user: AuthResponse["user"] }>("/auth/me");
+        const nextUser = toAuthUser(data.user);
+        writeSession(nextUser, token);
+        setUser(nextUser);
         setStatus("authenticated");
-      } else {
+      } catch {
+        clearSession();
+        setAccessToken(null);
+        setUser(null);
         setStatus("unauthenticated");
       }
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
 
-  const login = useCallback((email: string, password: string) => {
-    if (!isDemoCredentials(email, password)) {
-      return "Invalid email or password. Use the demo credentials shown below.";
+  const login = useCallback(async (email: string, password: string) => {
+    try {
+      const data = await apiRequest<AuthResponse>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      applyAuthSession(data, setUser, setStatus);
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "Unable to sign in. Please try again.";
     }
-    const session = createDemoSession();
-    writeSession(session);
-    setUser(session);
-    setStatus("authenticated");
-    return null;
   }, []);
 
-  const logout = useCallback(() => {
+  const register = useCallback(async (payload: RegisterPayload) => {
+    try {
+      const data = await apiRequest<AuthResponse>("/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      applyAuthSession(data, setUser, setStatus);
+      return null;
+    } catch (error) {
+      return error instanceof Error
+        ? error.message
+        : "Unable to create account. Please try again.";
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await apiRequest("/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore network errors on logout; local session is cleared either way.
+    }
     clearSession();
+    setAccessToken(null);
     setUser(null);
     setStatus("unauthenticated");
   }, []);
 
   const value = useMemo(
-    () => ({ status, user, login, logout }),
-    [status, user, login, logout],
+    () => ({ status, user, login, register, logout }),
+    [status, user, login, register, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

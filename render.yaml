@@ -14,9 +14,9 @@ services:
         sync: false
       - key: MONGODB_DB_NAME
         value: office_visitor_management
-      - key: BETTER_AUTH_SECRET
+      - key: JWT_ACCESS_SECRET
         generateValue: true
-      - key: BETTER_AUTH_URL
+      - key: APP_URL
         sync: false
       - key: CLIENT_URL
         sync: false

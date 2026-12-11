@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ROOM_STATUS } from "../../config/constants.js";
 import {
-  booleanString,
+  optionalBooleanString,
   idParams,
   isoDate,
   paginationQuery,
@@ -43,7 +43,7 @@ export const listRoomsSchema = {
     ...paginationQuery,
     q: z.string().trim().max(100).optional(),
     status: z.enum(Object.values(ROOM_STATUS)).optional(),
-    isActive: booleanString.optional(),
+    isActive: optionalBooleanString,
     minCapacity: z.coerce.number().int().min(1).optional(),
   }),
 };

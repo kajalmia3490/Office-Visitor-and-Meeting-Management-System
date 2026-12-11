@@ -13,7 +13,14 @@ export const objectId = z
 
 export const idParams = z.object({ id: objectId });
 
+function emptyToUndefined(value) {
+  if (value === "" || value === null || value === undefined) return undefined;
+  return value;
+}
+
 export const isoDate = z.coerce.date({ error: "Invalid date" });
+
+export const optionalIsoDate = z.preprocess(emptyToUndefined, isoDate.optional());
 
 export const phone = z
   .string()
@@ -26,9 +33,17 @@ export const email = z
   .toLowerCase()
   .email("Invalid email address");
 
+/** Optional email query/body field — treats blank strings as omitted. */
+export const optionalEmail = z.preprocess(emptyToUndefined, email.optional());
+
 export const booleanString = z
   .union([z.boolean(), z.enum(["true", "false"])])
   .transform((value) => value === true || value === "true");
+
+export const optionalBooleanString = z.preprocess(
+  emptyToUndefined,
+  booleanString.optional(),
+);
 
 export const paginationQuery = {
   page: z.coerce.number().int().min(1).optional(),
@@ -36,8 +51,8 @@ export const paginationQuery = {
 };
 
 export const dateRangeQuery = {
-  from: isoDate.optional(),
-  to: isoDate.optional(),
+  from: optionalIsoDate,
+  to: optionalIsoDate,
 };
 
 export const refineDateRange = (data, ctx) => {

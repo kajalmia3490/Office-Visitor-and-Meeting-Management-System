@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchListWithFallback } from "../../lib/fetch-with-fallback";
+import { fetchListFromApi } from "../../lib/fetch-with-fallback";
 import { dateText, personName, text, type RecordValue } from "../../lib/record-utils";
 import { PreviewNotice } from "./preview-notice";
 import { StatusBadge } from "./status-badge";
@@ -15,29 +15,37 @@ export function SimpleListPanel({
   title,
   description,
   apiPath,
-  mockItems,
   columns,
   searchPlaceholder,
 }: {
   title: string;
   description: string;
+  /** REST path under /api/v1, e.g. `/users?limit=100` */
   apiPath: string;
-  mockItems: RecordValue[];
   columns: Column[];
   searchPlaceholder?: string;
 }) {
   const [items, setItems] = useState<RecordValue[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
-  const [usingMock, setUsingMock] = useState(false);
+  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
-    const result = await fetchListWithFallback(apiPath, mockItems);
-    setItems(result.data);
-    setUsingMock(result.source === "mock");
-    setLoading(false);
-  }, [apiPath, mockItems]);
+    setError("");
+    try {
+      const result = await fetchListFromApi(apiPath);
+      setItems(result.data);
+      setTotal(result.meta?.total ?? result.data.length);
+    } catch (err) {
+      setItems([]);
+      setTotal(null);
+      setError(err instanceof Error ? err.message : "Failed to load records");
+    } finally {
+      setLoading(false);
+    }
+  }, [apiPath]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -51,13 +59,16 @@ export function SimpleListPanel({
 
   return (
     <>
-      <PreviewNotice show={usingMock} />
+      <PreviewNotice show={Boolean(error)} message={error} />
       <section className="workflow-panel panel">
         <div className="panel-heading">
           <div>
             <p className="eyebrow">Workspace / {title}</p>
             <h2>{title}</h2>
-            <p>{description}</p>
+            <p>
+              {description}
+              {!loading && total !== null ? ` · ${total} record${total === 1 ? "" : "s"} from API` : ""}
+            </p>
           </div>
           <button className="button secondary" type="button" onClick={() => void load()}>
             Refresh
@@ -109,19 +120,15 @@ export function appointmentColumns(): Column[] {
   return [
     {
       header: "Visitor",
-      cell: (item) => personName(item.visitor, "Visitor"),
+      cell: (item) => personName(item.visitor, text(item.visitorName, "Visitor")),
     },
     {
       header: "Host",
       cell: (item) => personName(item.hostEmployee, "—"),
     },
     {
-      header: "Purpose",
-      cell: (item) => text(item.purpose),
-    },
-    {
-      header: "Time",
-      cell: (item) => dateText(item.startAt),
+      header: "Scheduled",
+      cell: (item) => dateText(item.scheduledStartAt ?? item.startAt),
     },
     {
       header: "Status",
@@ -132,23 +139,47 @@ export function appointmentColumns(): Column[] {
 
 export function notificationColumns(): Column[] {
   return [
-    { header: "Title", cell: (item) => text(item.title) },
-    { header: "Message", cell: (item) => text(item.message) },
-    { header: "When", cell: (item) => dateText(item.createdAt) },
+    {
+      header: "Title",
+      cell: (item) => text(item.title ?? item.message, "Notification"),
+    },
+    {
+      header: "Type",
+      cell: (item) => text(item.type, "general").replaceAll("_", " "),
+    },
+    {
+      header: "When",
+      cell: (item) => dateText(item.createdAt),
+    },
     {
       header: "Status",
-      cell: (item) => (item.read ? "Read" : "Unread"),
+      cell: (item) => (item.isRead || item.readAt ? "Read" : "Unread"),
     },
   ];
 }
 
 export function userColumns(): Column[] {
   return [
-    { header: "User", cell: (item) => text(item.name) },
-    { header: "Email", cell: (item) => text(item.email) },
-    { header: "Employee ID", cell: (item) => text(item.employeeId) },
-    { header: "Department", cell: (item) => personName(item.department) },
-    { header: "Role", cell: (item) => text(item.role) },
+    {
+      header: "User",
+      cell: (item) => text(item.name, "User"),
+    },
+    {
+      header: "Email",
+      cell: (item) => text(item.email),
+    },
+    {
+      header: "Employee ID",
+      cell: (item) => text(item.employeeId),
+    },
+    {
+      header: "Department",
+      cell: (item) => text(asDept(item.department)),
+    },
+    {
+      header: "Role",
+      cell: (item) => text(item.role),
+    },
     {
       header: "Last login",
       cell: (item) => dateText(item.lastLoginAt),
@@ -158,28 +189,62 @@ export function userColumns(): Column[] {
 
 export function departmentColumns(): Column[] {
   return [
-    { header: "Department", cell: (item) => text(item.name) },
-    { header: "Code", cell: (item) => text(item.code) },
-    { header: "Head", cell: (item) => personName(item.head) },
+    {
+      header: "Department",
+      cell: (item) => text(item.name),
+    },
+    {
+      header: "Code",
+      cell: (item) => text(item.code),
+    },
+    {
+      header: "Head",
+      cell: (item) => personName(item.head, "—"),
+    },
     {
       header: "Members",
-      cell: (item) => String(item.memberCount ?? "—"),
+      cell: (item) => String(item.memberCount ?? item.members ?? "—"),
     },
-    { header: "Status", cell: (item) => text(item.status, "active") },
+    {
+      header: "Status",
+      cell: (item) => (item.isActive === false ? "inactive" : "active"),
+    },
   ];
 }
 
-export function auditColumns(): Column[] {
+export function auditLogColumns(): Column[] {
   return [
-    { header: "Date", cell: (item) => dateText(item.createdAt) },
-    { header: "User", cell: (item) => personName(item.user) },
-    { header: "Action", cell: (item) => text(item.action) },
-    { header: "Module", cell: (item) => text(item.module) },
-    { header: "Description", cell: (item) => text(item.description) },
-    { header: "IP", cell: (item) => text(item.ip) },
+    {
+      header: "Action",
+      cell: (item) => text(item.action, "event").replaceAll("_", " "),
+    },
+    {
+      header: "Actor",
+      cell: (item) => personName(item.user ?? item.actor, "System"),
+    },
+    {
+      header: "Entity",
+      cell: (item) => {
+        const moduleName = text(item.module, "");
+        const description = text(item.description, "");
+        if (moduleName && description !== "—") return `${moduleName} · ${description}`;
+        return moduleName || description || "—";
+      },
+    },
+    {
+      header: "When",
+      cell: (item) => dateText(item.createdAt),
+    },
   ];
 }
 
-export function NotificationStatusCell({ value }: { value: string }) {
+function asDept(value: unknown) {
+  if (!value) return "—";
+  if (typeof value === "string") return value;
+  const dept = value as RecordValue;
+  return text(dept.name ?? dept.code);
+}
+
+export function StatusCell({ value }: { value: string }) {
   return <StatusBadge>{value}</StatusBadge>;
 }

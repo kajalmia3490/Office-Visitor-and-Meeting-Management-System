@@ -4,16 +4,16 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import { AuthProvider, useAuth } from "../../lib/auth/auth-context";
-import { DEMO_EMAIL, DEMO_PASSWORD } from "../../lib/auth/demo-config";
 import { readSession } from "../../lib/auth/session";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { login, status } = useAuth();
-  const [email, setEmail] = useState(DEMO_EMAIL);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (status === "authenticated" || readSession()) {
@@ -22,9 +22,12 @@ function LoginForm() {
     }
   }, [status, router, searchParams]);
 
-  function onSubmit(event: FormEvent) {
+  async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const message = login(email, password);
+    setError("");
+    setSubmitting(true);
+    const message = await login(email, password);
+    setSubmitting(false);
     if (message) {
       setError(message);
       return;
@@ -43,16 +46,9 @@ function LoginForm() {
           </span>
         </div>
         <h1>Sign in</h1>
-        <p className="subheading">Use the demo credentials below to explore the workspace.</p>
-        <div className="demo-credentials">
-          <p className="eyebrow">Demo access</p>
-          <p>
-            <strong>Email:</strong> {DEMO_EMAIL}
-          </p>
-          <p>
-            <strong>Password:</strong> {DEMO_PASSWORD}
-          </p>
-        </div>
+        <p className="subheading">
+          Use your work email and password to access the workspace.
+        </p>
         <form className="login-form" onSubmit={onSubmit}>
           <label>
             Email
@@ -74,12 +70,23 @@ function LoginForm() {
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
-          {error && <p className="login-error" role="alert">{error}</p>}
-          <button className="button primary login-submit" type="submit">
-            Sign in
+          {error && (
+            <p className="login-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            className="button primary login-submit"
+            type="submit"
+            disabled={submitting}
+          >
+            {submitting ? "Signing in…" : "Sign in"}
           </button>
         </form>
         <p className="login-footer">
+          Don&apos;t have an account? <Link href="/signup">Sign up</Link>
+        </p>
+        <p className="login-footer login-footer-secondary">
           <Link href="/marketing">Back to marketing site</Link>
         </p>
       </div>

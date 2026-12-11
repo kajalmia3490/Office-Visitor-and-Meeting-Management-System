@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  booleanString,
+  optionalBooleanString,
   idParams,
   objectId,
   paginationQuery,
@@ -45,7 +45,7 @@ export const listDepartmentsSchema = {
   query: z.object({
     ...paginationQuery,
     q: z.string().trim().max(100).optional(),
-    isActive: booleanString.optional(),
+    isActive: optionalBooleanString,
   }),
 };
 

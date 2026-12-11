@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
+import { TopUserMenu } from "./top-user-menu";
 import { useAuth } from "../../lib/auth/auth-context";
 import {
   NAV_GROUPS,
@@ -12,7 +14,7 @@ import {
 
 const roleLabels: Record<string, string> = {
   admin: "Administrator",
-  reception: "Reception",
+  receptionist: "Reception",
   security: "Security",
   employee: "Employee",
   management: "Management",
@@ -44,8 +46,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     router.replace("/login");
   }
 
@@ -174,9 +176,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               aria-label="Notifications"
               href="/dashboard/notifications"
             >
-              ♢<i />
+              <Bell size={20} strokeWidth={1.75} aria-hidden />
+              <span className="notification-dot" aria-hidden />
             </Link>
-            <div className="top-avatar">{initials(displayName)}</div>
+            <TopUserMenu
+              displayName={displayName}
+              roleLabel={roleLabels[role] ?? role}
+              initials={initials(displayName)}
+              onLogout={handleLogout}
+            />
           </div>
         </header>
         <div className="page-content">{children}</div>

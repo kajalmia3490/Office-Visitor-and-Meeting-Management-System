@@ -49,7 +49,10 @@ export function MarketingNavActions({
       {signedIn ? (
         <Link className="button primary" href="/dashboard">Open dashboard</Link>
       ) : (
-        <Link className="marketing-login" href="/login">Sign in</Link>
+        <>
+          <Link className="marketing-login" href="/login">Sign in</Link>
+          <Link className="button primary" href="/signup">Sign up</Link>
+        </>
       )}
     </div>
   );

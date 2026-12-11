@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NOTIFICATION_TYPES } from "../../config/constants.js";
 import {
-  booleanString,
+  optionalBooleanString,
   idParams,
   paginationQuery,
 } from "../../utils/validators.js";
@@ -9,7 +9,7 @@ import {
 export const listNotificationsSchema = {
   query: z.object({
     ...paginationQuery,
-    isRead: booleanString.optional(),
+    isRead: optionalBooleanString,
     type: z.enum(Object.values(NOTIFICATION_TYPES)).optional(),
   }),
 };

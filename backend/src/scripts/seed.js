@@ -3,6 +3,7 @@ import { connectDB, disconnectDB } from "../config/db.js";
 import { User } from "../modules/users/user.model.js";
 import { Department } from "../modules/departments/department.model.js";
 import { MeetingRoom } from "../modules/meetingRooms/meetingRoom.model.js";
+import { hashPassword } from "../modules/auth/auth.service.js";
 import { ROLES } from "../config/constants.js";
 
 const departments = [
@@ -61,6 +62,10 @@ async function seed() {
     console.error("ADMIN_EMAIL is required to seed the first admin user");
     process.exit(1);
   }
+  if (!env.ADMIN_PASSWORD) {
+    console.error("ADMIN_PASSWORD is required to seed the first admin user");
+    process.exit(1);
+  }
 
   await connectDB();
   await Promise.all([
@@ -87,17 +92,20 @@ async function seed() {
 
   const adminDepartment = await Department.findOne({ code: "ADMIN" });
   const email = env.ADMIN_EMAIL.toLowerCase();
-  const existing = await User.findOne({ email });
+  const passwordHash = await hashPassword(env.ADMIN_PASSWORD);
+  const existing = await User.findOne({ email }).select("+passwordHash");
 
   if (existing) {
     existing.role = ROLES.ADMIN;
     existing.isActive = true;
+    existing.passwordHash = passwordHash;
     await existing.save();
-    console.log(`Existing user ${email} promoted to admin`);
+    console.log(`Existing user ${email} promoted to admin (password updated)`);
   } else {
     await User.create({
       name: env.ADMIN_NAME || "System Administrator",
       email,
+      passwordHash,
       role: ROLES.ADMIN,
       department: adminDepartment?._id,
       employeeId: "EMP-0001",
@@ -109,7 +117,7 @@ async function seed() {
     `Seeded ${departments.length} departments and ${rooms.length} meeting rooms`,
   );
   console.log(
-    `Sign up / sign in with ${email} through Better Auth to use the admin account.`,
+    `Admin account ready for ${email}. Sign in via POST /api/v1/auth/login using the configured ADMIN_PASSWORD.`,
   );
 }
 
