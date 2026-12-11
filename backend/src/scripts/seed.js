@@ -117,7 +117,7 @@ async function seed() {
     `Seeded ${departments.length} departments and ${rooms.length} meeting rooms`,
   );
   console.log(
-    `Sign in with ${email} / ${env.ADMIN_PASSWORD} via POST /api/v1/auth/login`,
+    `Admin account ready for ${email}. Sign in via POST /api/v1/auth/login using the configured ADMIN_PASSWORD.`,
   );
 }
 
